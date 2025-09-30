@@ -439,7 +439,7 @@ async function run() {
         // invoice page 
 
         // GET single payment by paymentId
-        app.get("/payments/:id", verifyFBToken, async (req, res) => {
+        app.get("/payments/:id", async (req, res) => {
             try {
                 const id = req.params.id;
                 const payment = await paymentCollection.findOne({ _id: new ObjectId(id) });
@@ -455,7 +455,7 @@ async function run() {
 
         // GET all payment history (admin)
         // GET user payment history (by query)
-        app.get("/payments",verifyFBToken, async (req, res) => {
+        app.get("/payments", async (req, res) => {
             try {
                 const email = req.query.email; 
                 let query = {};
