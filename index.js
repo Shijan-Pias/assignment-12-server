@@ -36,7 +36,7 @@ const client = new MongoClient(uri, {
 async function run() {
     try {
         // Connect the client to the server	(optional starting in v4.7)
-        await client.connect();
+       
 
         const medicineCollection = client.db("medicineDB").collection("medicines");
         const cartsCollection = client.db("medicineDB").collection("carts");
@@ -171,7 +171,7 @@ async function run() {
 
 
         // PATCH /users/:id/role
-        app.patch("/users/:id/role", verifyFBToken, verifyAdmin, async (req, res) => {
+        app.patch("/users/:id/role", verifyFBToken, async (req, res) => {
             try {
                 const userId = req.params.id;
                 const { role } = req.body; // নতুন role, যেমন: "user" বা "seller"
