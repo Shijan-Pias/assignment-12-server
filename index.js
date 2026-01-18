@@ -22,7 +22,6 @@ admin.initializeApp({
 
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.a2iwzfm.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
-console.log(uri);
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(uri, {
@@ -36,7 +35,7 @@ const client = new MongoClient(uri, {
 async function run() {
     try {
         // Connect the client to the server	(optional starting in v4.7)
-       
+
 
         const medicineCollection = client.db("medicineDB").collection("medicines");
         const cartsCollection = client.db("medicineDB").collection("carts");
@@ -85,7 +84,7 @@ async function run() {
         //admin report 
 
         // Admin Sales Report API
-        app.get("/admin/sales-report",verifyAdmin, async (req, res) => {
+        app.get("/admin/sales-report", verifyAdmin, async (req, res) => {
             try {
                 const { startDate, endDate } = req.query;
                 let query = {};
@@ -234,16 +233,84 @@ async function run() {
             }
         });
 
+
+        //medicine
+
+         
+
+        // 1. Get Unique Categories (Must be BEFORE /medici3nes/:id)
+        // app.get("/medicines/categories", async (req, res) => {
+        //     try {
+        //         const categories = await medicineCollection.distinct("category");
+        //         res.send(categories);
+        //         console.log(categories);
+        //         console.log("object");
+        //     } catch (err) {
+        //         res.status(500).send({ error: "Failed to fetch categories" });
+        //     }
+        // });
+
+        // 2. GET all medicines & Search Functionality (This replaces ALL old GET /medicines)
+        app.get("/medicines", async (req, res) => {
+            try {
+                const { search } = req.query;
+
+                // Console log দেখার জন্য (VS Code Terminal এ দেখবে)
+                console.log("Search API Hit! Search term:", search);
+
+                let query = {};
+                if (search) {
+                    query = {
+                        itemName: { $regex: search, $options: "i" } // Case insensitive search
+                    };
+                }
+
+                const medicines = await medicineCollection.find(query).toArray();
+                res.send(medicines);
+            } catch (err) {
+                console.error("Error in GET /medicines:", err);
+                res.status(500).send({ error: "Failed to fetch medicines" });
+            }
+        });
+
+
+         app.get("/medicines/:id", async (req, res) => {
+            try {
+                const id = req.params.id;
+                const medicine = await medicineCollection.findOne({ _id: new ObjectId(id) });
+                res.send(medicine);
+            } catch (err) {
+                res.status(500).send({ success: false, message: err.message });
+            }
+        });
+
+
+        app.post("/medicines", verifyFBToken, async (req, res) => {
+            try {
+                const newMedicine = {
+                    ...req.body,
+                    sellerEmail: req.user.email,  // logged in seller
+                    createdAt: new Date(),
+                };
+
+                const result = await medicineCollection.insertOne(newMedicine);
+
+                res.send({ success: true, message: "Medicine added", medicineId: result.insertedId });
+            } catch (err) {
+                res.status(500).send({ success: false, message: err.message });
+            }
+        });
+
         // PATCH medicine (update)
         app.patch("/medicines/:id", async (req, res) => {
             try {
                 const id = req.params.id;
                 const updateData = { ...req.body };
 
-             
+
                 delete updateData._id;
 
-                
+
                 const result = await medicineCollection.updateOne(
                     { _id: new ObjectId(id) },
                     { $set: updateData }
@@ -273,45 +340,6 @@ async function run() {
                 } else {
                     res.status(404).send({ success: false, message: "Medicine not found" });
                 }
-            } catch (err) {
-                res.status(500).send({ success: false, message: err.message });
-            }
-        });
-
-
-
-
-        // GET: all medicines
-        app.get("/medicines", async (req, res) => {
-
-            const medicines = await medicineCollection.find().toArray();
-            res.send(medicines);
-        });
-
-
-
-        app.post("/medicines", verifyFBToken, async (req, res) => {
-            try {
-                const newMedicine = {
-                    ...req.body,
-                    sellerEmail: req.user.email,  // logged in seller
-                    createdAt: new Date(),
-                };
-
-                const result = await medicineCollection.insertOne(newMedicine);
-
-                res.send({ success: true, message: "Medicine added", medicineId: result.insertedId });
-            } catch (err) {
-                res.status(500).send({ success: false, message: err.message });
-            }
-        });
-
-
-        app.get("/medicines/:id", async (req, res) => {
-            try {
-                const id = req.params.id;
-                const medicine = await medicineCollection.findOne({ _id: new ObjectId(id) });
-                res.send(medicine);
             } catch (err) {
                 res.status(500).send({ success: false, message: err.message });
             }
@@ -393,15 +421,15 @@ async function run() {
 
         // category page 
         // GET medicines by category
-        app.get("/medicines/category/:category", async (req, res) => {
-            try {
-                const category = req.params.category; // e.g., Tablet, Syrup
-                const medicines = await medicineCollection.find({ category }).toArray();
-                res.send(medicines);
-            } catch (err) {
-                res.status(500).send({ error: "Failed to fetch medicines by category" });
-            }
-        });
+        // app.get("/medicines/category/:category", async (req, res) => {
+        //     try {
+        //         const category = req.params.category; // e.g., Tablet, Syrup
+        //         const medicines = await medicineCollection.find({ category }).toArray();
+        //         res.send(medicines);
+        //     } catch (err) {
+        //         res.status(500).send({ error: "Failed to fetch medicines by category" });
+        //     }
+        // });
 
 
         //admin control manage Medicine 
@@ -457,11 +485,11 @@ async function run() {
         // GET user payment history (by query)
         app.get("/payments", async (req, res) => {
             try {
-                const email = req.query.email; 
+                const email = req.query.email;
                 let query = {};
 
                 if (email) {
-                    query = { finalEmail: email }; 
+                    query = { finalEmail: email };
                 }
 
                 const payments = await paymentCollection.find(query).toArray();
