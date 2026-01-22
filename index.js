@@ -41,6 +41,7 @@ async function run() {
         const cartsCollection = client.db("medicineDB").collection("carts");
         const paymentCollection = client.db("medicineDB").collection("payments");
         const userCollection = client.db("medicineDB").collection("users");
+        const prescriptionCollection = client.db("medicineDB").collection("prescriptions");
 
         const verifyFBToken = async (req, res, next) => {
             const authHeader = req.headers.authorization;
@@ -77,56 +78,61 @@ async function run() {
             next();
         }
 
+        // prescription APIs
 
-        // category by home 
-
-
-        //admin report 
-
-        // Admin Sales Report API
-        app.get("/admin/sales-report", verifyAdmin, async (req, res) => {
+        // 1. User: Upload Prescription API
+        app.post("/prescriptions", verifyFBToken, async (req, res) => {
             try {
-                const { startDate, endDate } = req.query;
-                let query = {};
-
-                if (startDate && endDate) {
-                    query.createdAt = {
-                        $gte: new Date(startDate),
-                        $lte: new Date(endDate),
-                    };
-                }
-
-                const sales = await paymentCollection.aggregate([
-                    { $match: query },
-                    {
-                        $lookup: {
-                            from: "medicines",
-                            localField: "medicineId",
-                            foreignField: "_id",
-                            as: "medicineInfo",
-                        },
-                    },
-                    { $unwind: "$medicineInfo" },
-                    {
-                        $project: {
-                            _id: 1,
-                            transactionId: 1,
-                            sellerEmail: 1,
-                            finalEmail: 1,
-                            priceTk: 1,
-                            status: 1,
-                            createdAt: 1,
-                            "medicineInfo.itemName": 1,
-                        },
-                    },
-                ]).toArray();
-
-                res.send({ success: true, data: sales });
+                const prescription = {
+                    ...req.body,
+                    status: "pending",
+                    medicines: [], // এডমিন পরে অ্যাড করবে
+                    createdAt: new Date()
+                };
+                const result = await prescriptionCollection.insertOne(prescription);
+                res.send(result);
             } catch (err) {
-                res.status(500).send({ success: false, message: err.message });
+                res.status(500).send({ message: err.message });
             }
         });
 
+        // GET ALL pRESCRIPTION
+
+        app.get("/prescriptions/pending", verifyFBToken, verifyAdmin, async (req, res) => {
+            const result = await prescriptionCollection.find({ status: "pending" }).toArray();
+            res.send(result);
+        });
+
+        // 2. User: Get My Prescriptions (User Dashboard)
+        app.get("/prescriptions/user/:email", verifyFBToken, async (req, res) => {
+            const email = req.params.email;
+            const result = await prescriptionCollection.find({ userEmail: email }).toArray();
+            res.send(result);
+        });
+
+        // 3. Admin: Get ALL Prescriptions (Admin Dashboard)
+        app.get("/prescriptions/admin", verifyFBToken, verifyAdmin, async (req, res) => {
+            const result = await prescriptionCollection.find().sort({ createdAt: -1 }).toArray();
+            res.send(result);
+        });
+
+
+        // 3. Admin: Update Prescription (Add Medicines & Confirm)
+        app.patch("/prescriptions/:id/update", verifyFBToken, verifyAdmin, async (req, res) => {
+            const id = req.params.id;
+            const { medicines, status } = req.body; // medicines হবে একটা array of objects
+
+            const filter = { _id: new ObjectId(id) };
+            const updateDoc = {
+                $set: {
+                    medicines: medicines, // এডমিন ঔষধের লিস্ট দিয়ে দিবে
+                    status: status // 'confirmed'
+                }
+            };
+            const result = await prescriptionCollection.updateOne(filter, updateDoc);
+            res.send(result);
+        });
+        
 
         // GET /users/search?email=gmail
         app.get("/users/search", async (req, res) => {
@@ -236,7 +242,7 @@ async function run() {
 
         //medicine
 
-         
+
 
         // 1. Get Unique Categories (Must be BEFORE /medici3nes/:id)
         // app.get("/medicines/categories", async (req, res) => {
@@ -274,7 +280,7 @@ async function run() {
         });
 
 
-         app.get("/medicines/:id", async (req, res) => {
+        app.get("/medicines/:id", async (req, res) => {
             try {
                 const id = req.params.id;
                 const medicine = await medicineCollection.findOne({ _id: new ObjectId(id) });
