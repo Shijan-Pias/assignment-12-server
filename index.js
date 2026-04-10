@@ -23,6 +23,7 @@ admin.initializeApp({
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.a2iwzfm.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
+console.log(uri);
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(uri, {
     serverApi: {
@@ -81,7 +82,8 @@ async function run() {
         // prescription APIs
 
         // 1. User: Upload Prescription API
-        app.post("/prescriptions", verifyFBToken, async (req, res) => {
+        app.post("/prescriptions", async (req, res) => {
+            console.log("Get Prescription");
             try {
                 const prescription = {
                     ...req.body,
@@ -132,7 +134,7 @@ async function run() {
             const result = await prescriptionCollection.updateOne(filter, updateDoc);
             res.send(result);
         });
-        
+
 
         // GET /users/search?email=gmail
         app.get("/users/search", async (req, res) => {
@@ -378,11 +380,28 @@ async function run() {
         app.get("/carts/:id", async (req, res) => {
             try {
                 const id = req.params.id;
+
+                // Validation: Check koro ID ta valid MongoDB ObjectId kina
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({
+                        success: false,
+                        message: "Invalid Product ID format"
+                    });
+                }
+
+                // Sudhu oi specific item ta khuje ber koro
                 const cartItem = await cartsCollection.findOne({ _id: new ObjectId(id) });
+
+                if (!cartItem) {
+                    return res.status(404).send({
+                        success: false,
+                        message: "Medicine not found in cart"
+                    });
+                }
 
                 res.send(cartItem);
             } catch (err) {
-                res.status(500).send({ error: "Failed to fetch cart item" });
+                res.status(500).send({ success: false, error: err.message });
             }
         });
 
@@ -544,27 +563,22 @@ async function run() {
         app.post("/payments", async (req, res) => {
             try {
                 const { cartId, userEmail, priceTk, sellerEmail, transactionId } = req.body;
-                const query = { _id: new ObjectId(cartId) }
-                const finalEmail = userEmail || email;
 
-
-                // 1. Update parcel status
+                // 1. Update cart status to 'paid'
+                const query = { _id: new ObjectId(cartId) };
                 await cartsCollection.updateOne(
                     query,
                     { $set: { status: "paid" } }
                 );
 
-
-
                 // 2. Save payment history
                 const paymentDoc = {
                     medicineId: new ObjectId(cartId),
-                    finalEmail,
+                    finalEmail: userEmail, // Use userEmail from body
                     sellerEmail,
                     priceTk,
                     transactionId,
                     status: "success",
-                    Paid_at_string: new Date().toISOString(),
                     createdAt: new Date(),
                 };
 
@@ -572,36 +586,37 @@ async function run() {
 
                 res.send({
                     success: true,
-                    message: "Payment successful and parcel updated",
                     insertedId: paymentResult.insertedId,
                 });
             } catch (error) {
-                res.status(500).send({
-                    success: false,
-                    message: "Payment processing failed",
-                    error: error.message,
-                });
+                console.error("Payment Save Error:", error.message);
+                res.status(500).send({ success: false, error: error.message });
             }
         });
 
         app.post('/create-payment-intent', async (req, res) => {
-            const amountCents = req.body.amountCents;
             try {
+                const { amountCents } = req.body;
+
+                // Amount check and Integer conversion
+                const finalAmount = parseInt(Math.round(amountCents));
+
+                if (!finalAmount || finalAmount < 50) {
+                    return res.status(400).json({ error: "Amount must be at least 50 cents" });
+                }
+
                 const paymentIntent = await stripe.paymentIntents.create({
-                    amount: amountCents, // in cents
+                    amount: finalAmount,
                     currency: 'usd',
-                    automatic_payment_methods: { enabled: true },
+                    payment_method_types: ['card'],
                 });
 
-                res.json({
-                    clientSecret: paymentIntent.client_secret
-                });
+                res.json({ clientSecret: paymentIntent.client_secret });
             } catch (err) {
+                console.error("Stripe Error:", err.message);
                 res.status(500).json({ error: err.message });
             }
         });
-
-
 
 
 
@@ -626,3 +641,4 @@ app.get("/", (req, res) => {
 app.listen(PORT, () => {
     console.log(`✅ Server is running on port ${PORT}`);
 });
+
